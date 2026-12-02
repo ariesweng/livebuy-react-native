@@ -9,6 +9,7 @@ import {
 import { getSdkEventEmitter } from './LivebuyEvents';
 import { createLanguageCache, type LBLanguageListener } from './languageCache';
 import { isInAppBrowsableUrl } from './LBInAppBrowserURL';
+import { installAccessTokenRelay, type LBAccessTokenProvider } from './accessTokenRelay';
 
 const { LivebuyRNBridge } = NativeModules;
 
@@ -24,6 +25,12 @@ export interface LBUser {
 export interface LBConfigOptions {
   apiKey: string;
   secret: string;
+  /** Access-token mode only — use {@link LBAccessTokenConfigOptions}. */
+  accessTokenProvider?: never;
+  /** Access-token mode only — use {@link LBAccessTokenConfigOptions}. */
+  memberId?: never;
+  /** Access-token mode only — use {@link LBAccessTokenConfigOptions}. */
+  memberName?: never;
   /**
    * Shop ID (base-62 encoded, e.g. `"Pw8PJ99J"`). Determines which shop's
    * `/sdk/config` is fetched and is the scope key for the on-disk cache
@@ -185,6 +192,58 @@ export interface LBConfigOptions {
    * {@link LivebuySDK.getVodEndBehavior} (consumed by `react-native-reference-ui`).
    */
   vodEndBehavior?: LBVodEndBehavior;
+}
+
+/**
+ * Access-token mode options (sdk-access-token-rn-core): the app holds **no secret**. The
+ * SDK calls {@link LBAccessTokenConfigOptions.accessTokenProvider} whenever it needs a
+ * token (first request, within 60 s of expiry, after the backend rejects one, and when
+ * `login` / `clearUser` change the member); the provider normally asks the host's own
+ * server, which calls the Livebuy Open API `POST /api/v1/open/sdk/token`. Every other
+ * option behaves as in {@link LBConfigOptions}.
+ */
+export interface LBAccessTokenConfigOptions extends Omit<LBConfigOptions, 'apiKey' | 'secret' | 'accessTokenProvider' | 'memberId' | 'memberName'> {
+  apiKey?: never;
+  secret?: never;
+  /**
+   * Gets a token for `request.memberId` (`null` = guest). Resolve with the server's
+   * `data.token` and `data.expires_at` (Unix seconds). Rejecting fails that SDK call; the
+   * SDK never falls back to a secret. Native waits at most 15 s for an answer.
+   */
+  accessTokenProvider: LBAccessTokenProvider;
+  /**
+   * Member already logged in at app start: the first token is then requested for this
+   * member, and a following `login()` for the same member reuses it. Does not log in by
+   * itself. Honored by the native iOS SDK; the Android SDK accepts it once its native
+   * core supports it.
+   */
+  memberId?: string;
+  memberName?: string;
+}
+
+/**
+ * sdk-access-token-rn-core — pure: which auth mode `options` selects. Exactly one of
+ * `apiKey` + `secret` or `accessTokenProvider` must be given.
+ */
+export function resolveConfigAuthMode(
+  options: LBConfigOptions | LBAccessTokenConfigOptions,
+): 'hmac' | 'accessToken' {
+  const o = options as { apiKey?: unknown; secret?: unknown; accessTokenProvider?: unknown };
+  const hasHmac = o.apiKey !== undefined || o.secret !== undefined;
+  const hasProvider = o.accessTokenProvider !== undefined;
+  if (hasHmac && hasProvider) {
+    throw new Error('LivebuySDK.configure: pass either apiKey + secret or accessTokenProvider, not both');
+  }
+  if (hasProvider) {
+    if (typeof o.accessTokenProvider !== 'function') {
+      throw new Error('LivebuySDK.configure: accessTokenProvider must be a function');
+    }
+    return 'accessToken';
+  }
+  if (o.apiKey === undefined || o.secret === undefined) {
+    throw new Error('LivebuySDK.configure: pass apiKey + secret, or accessTokenProvider');
+  }
+  return 'hmac';
 }
 
 /**
@@ -1731,6 +1790,78 @@ function initLanguageCache(): void {
 
 initLanguageCache();
 
+/** HMAC mode: forwards 15 positional args to the native `configure`. */
+function configureWithSecret(options: LBConfigOptions, vodEndBehavior: LBVodEndBehavior): Promise<void> {
+  return LivebuyRNBridge.configure(
+    // Defensive stringification at the bridge chokepoint: the native side (Android
+    // `LivebuyRNModule.configure(apiKey: String, ...)`) requires a string — a JS number here
+    // serializes as a native Double and crashes on the other side's `getString()`. Guard
+    // regardless of what an untyped/bypassing caller actually passes.
+    String(options.apiKey),
+    options.secret,
+    options.shopId,
+    // Explicit null rather than undefined: the RN bridge coerces both, but null signals deliberate omission.
+    options.lang ?? null,
+    options.user?.displayName ?? null,
+    options.user?.avatarUrl ?? null,
+    // configure-time external member-id binding (rn-configure-external-user-id-parity): RN
+    // previously dropped this typed field; mirrors setUser() + Flutter configure.
+    options.user?.externalUserId ?? null,
+    // resume-after-intercept-rn-core: RN default is false (native default is true) — the bridge
+    // reports every sync interceptor as handled, so `true` would PiP / pause on every tap.
+    options.autoPipOnIntercept ?? false,
+    options.apiVersion ?? 1,
+    options.configFetchTimeoutMs ?? 5000,
+    options.enableConversionAttribution ?? false,
+    // power-profile-adaptation (第 5 支 parity): opt-out, default true — 12th positional arg,
+    // forwarded to native configure(...enablePowerProfileAdaptation). Native owns the adaptation.
+    options.enablePowerProfileAdaptation ?? true,
+    // sdk-stat-reporting (stat-reporting-default-on-core): opt-OUT, default true — 13th positional
+    // arg, forwarded to native configure(...enableStatReporting). Native owns all /stat sending;
+    // RN never sends /stat itself. Pass enableStatReporting: false to opt out.
+    options.enableStatReporting ?? true,
+    // sdk-stat-endpoint-environment-selection-core (rn-stat-environment-forward-core) +
+    // sdk-data-api-environment-selection-core: SDK-wide environment, default 'production' — 14th
+    // positional arg, forwarded to native configure(...environment). Native maps the string →
+    // LBEnvironment (unknown → production) and selects BOTH the data API base URL and the /stat
+    // endpoint; RN never resolves a URL itself.
+    options.environment ?? 'production',
+    // vod-end-loop-rn-core: VOD / 回放 natural-end behavior, default 'loop' — 15th positional
+    // arg, forwarded to native configure(...vodEndBehavior). Native maps the string →
+    // LBVodEndBehavior ('advance' → advance, anything else → loop) and performs the loop /
+    // advance itself.
+    vodEndBehavior,
+  );
+}
+
+/**
+ * Access-token mode (sdk-access-token-rn-core): forwards the same options minus apiKey /
+ * secret, plus `memberId` / `memberName`, to the native `configureWithAccessToken`.
+ * Tokens reach native through the relay installed by `configure()`.
+ */
+function configureWithAccessToken(
+  options: LBAccessTokenConfigOptions,
+  vodEndBehavior: LBVodEndBehavior,
+): Promise<void> {
+  return LivebuyRNBridge.configureWithAccessToken(
+    options.shopId,
+    options.memberId ?? null,
+    options.memberName ?? null,
+    options.lang ?? null,
+    options.user?.displayName ?? null,
+    options.user?.avatarUrl ?? null,
+    options.user?.externalUserId ?? null,
+    options.autoPipOnIntercept ?? false,
+    options.apiVersion ?? 1,
+    options.configFetchTimeoutMs ?? 5000,
+    options.enableConversionAttribution ?? false,
+    options.enablePowerProfileAdaptation ?? true,
+    options.enableStatReporting ?? true,
+    options.environment ?? 'production',
+    vodEndBehavior,
+  );
+}
+
 const LivebuySDK = {
   /**
    * Initialize the SDK. Now returns a Promise — under the hood the native
@@ -1739,8 +1870,19 @@ const LivebuySDK = {
    * `NOT_CONFIGURED`; all other transport failures emit
    * `SDK_CONFIG_LOAD_FAILED` and resolve successfully with the SDK fallback
    * default value.
+   *
+   * Pass either `apiKey` + `secret` ({@link LBConfigOptions}) or `accessTokenProvider`
+   * ({@link LBAccessTokenConfigOptions}, sdk-access-token-rn-core); both or neither
+   * rejects without calling native.
    */
-  configure(options: LBConfigOptions): Promise<void> {
+  configure(options: LBConfigOptions | LBAccessTokenConfigOptions): Promise<void> {
+    // sdk-access-token-rn-core: validate before touching any state.
+    let authMode: 'hmac' | 'accessToken';
+    try {
+      authMode = resolveConfigAuthMode(options);
+    } catch (error) {
+      return Promise.reject(error);
+    }
     // rn-player-direct-close-button: JS-only state, deliberately NOT included
     // in the LivebuyRNBridge.configure(...) positional-argument list below —
     // see the module-level `directCloseButtonEnabled` doc comment for why.
@@ -1755,46 +1897,15 @@ const LivebuySDK = {
     configuredShopId = options.shopId;
     // vod-end-loop-rn-core: JS-side cache of the same value forwarded below (15th arg).
     vodEndBehavior = resolveVodEndBehavior(options.vodEndBehavior);
-    const result = LivebuyRNBridge.configure(
-      // Defensive stringification at the bridge chokepoint: the native side (Android
-      // `LivebuyRNModule.configure(apiKey: String, ...)`) requires a string — a JS number here
-      // serializes as a native Double and crashes on the other side's `getString()`. Guard
-      // regardless of what an untyped/bypassing caller actually passes.
-      String(options.apiKey),
-      options.secret,
-      options.shopId,
-      // Explicit null rather than undefined: the RN bridge coerces both, but null signals deliberate omission.
-      options.lang ?? null,
-      options.user?.displayName ?? null,
-      options.user?.avatarUrl ?? null,
-      // configure-time external member-id binding (rn-configure-external-user-id-parity): RN
-      // previously dropped this typed field; mirrors setUser() + Flutter configure.
-      options.user?.externalUserId ?? null,
-      // resume-after-intercept-rn-core: RN default is false (native default is true) — the bridge
-      // reports every sync interceptor as handled, so `true` would PiP / pause on every tap.
-      options.autoPipOnIntercept ?? false,
-      options.apiVersion ?? 1,
-      options.configFetchTimeoutMs ?? 5000,
-      options.enableConversionAttribution ?? false,
-      // power-profile-adaptation (第 5 支 parity): opt-out, default true — 12th positional arg,
-      // forwarded to native configure(...enablePowerProfileAdaptation). Native owns the adaptation.
-      options.enablePowerProfileAdaptation ?? true,
-      // sdk-stat-reporting (stat-reporting-default-on-core): opt-OUT, default true — 13th positional
-      // arg, forwarded to native configure(...enableStatReporting). Native owns all /stat sending;
-      // RN never sends /stat itself. Pass enableStatReporting: false to opt out.
-      options.enableStatReporting ?? true,
-      // sdk-stat-endpoint-environment-selection-core (rn-stat-environment-forward-core) +
-      // sdk-data-api-environment-selection-core: SDK-wide environment, default 'production' — 14th
-      // positional arg, forwarded to native configure(...environment). Native maps the string →
-      // LBEnvironment (unknown → production) and selects BOTH the data API base URL and the /stat
-      // endpoint; RN never resolves a URL itself.
-      options.environment ?? 'production',
-      // vod-end-loop-rn-core: VOD / 回放 natural-end behavior, default 'loop' — 15th positional
-      // arg, forwarded to native configure(...vodEndBehavior). Native maps the string →
-      // LBVodEndBehavior ('advance' → advance, anything else → loop) and performs the loop /
-      // advance itself.
-      vodEndBehavior,
+    // sdk-access-token-rn-core: every configure replaces the token relay (none in HMAC mode).
+    installAccessTokenRelay(
+      getSdkEventEmitter(),
+      LivebuyRNBridge,
+      authMode === 'accessToken' ? (options as LBAccessTokenConfigOptions).accessTokenProvider : null,
     );
+    const result = authMode === 'accessToken'
+      ? configureWithAccessToken(options as LBAccessTokenConfigOptions, vodEndBehavior)
+      : configureWithSecret(options as LBConfigOptions, vodEndBehavior);
     // i18n-language-source-rn-core: once native configure settles (either way — configure
     // re-samples the system language and applies `lang` before resolving), re-read the
     // current language into the JS cache. The returned value is unchanged.

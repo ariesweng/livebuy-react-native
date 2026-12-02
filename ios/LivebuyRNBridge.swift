@@ -12,6 +12,9 @@ final class LivebuyRNBridge: RCTEventEmitter {
     // Weak prevents a retain cycle: RCT bridge holds a strong ref to this module, so self must not hold back.
     @objc static weak var shared: LivebuyRNBridge?
 
+    // sdk-access-token-rn-core: native token requests waiting for the JS provider.
+    private let accessTokenRelay = LivebuyRNAccessTokenRelay()
+
     // MARK: - Cart callback pool (Task 4.2 / 4.4)
     //
     // RN's native↔JS bridge is fire-and-forget — there's no way to await a JS return value from native.
@@ -66,6 +69,9 @@ final class LivebuyRNBridge: RCTEventEmitter {
             // unrelated to that change's own code, a pre-existing bridge-registration gap).
             "LBPlaybackProgressChange",
             "LBReplayChatRevealed",
+            // sdk-access-token-rn-core: native → JS access-token request (answered through
+            // resolveAccessToken / rejectAccessToken).
+            "LBAccessTokenRequest",
         ]
     }
 
@@ -112,6 +118,8 @@ final class LivebuyRNBridge: RCTEventEmitter {
         // Unknown / anything but "develop" falls back to .production (source-compatible safe default).
         let env: LBEnvironment = (environment == "develop") ? .develop : .production
         let vodEnd = LivebuyRNBridge.vodEndBehaviorFromWire(vodEndBehavior)
+        // sdk-access-token-rn-core: switching back to HMAC ends any token request still waiting.
+        accessTokenRelay.failAll()
         Task {
             do {
                 try await Livebuy.configure(
@@ -134,6 +142,66 @@ final class LivebuyRNBridge: RCTEventEmitter {
                 reject("CONFIGURE_ERROR", error.localizedDescription, Self.rejectionError(error))
             }
         }
+    }
+
+    /// Access-token mode (sdk-access-token-rn-core): same arguments as `configure` minus
+    /// apiKey / secret, plus `memberId` / `memberName` for a user already logged in at app
+    /// start. The native provider relays each token request to JS (`LBAccessTokenRequest`
+    /// event) and waits for `resolveAccessToken` / `rejectAccessToken` (15 s limit).
+    @objc func configureWithAccessToken(
+        _ shopId: String, memberId: String?, memberName: String?, lang: String?,
+        displayName: String?, avatarUrl: String?, externalUserId: String?,
+        autoPipOnIntercept: Bool,
+        apiVersion: NSNumber, configFetchTimeoutMs: NSNumber,
+        enableConversionAttribution: Bool,
+        enablePowerProfileAdaptation: Bool,
+        enableStatReporting: Bool,
+        environment: String,
+        vodEndBehavior: String,
+        resolver resolve: @escaping RCTPromiseResolveBlock,
+        rejecter reject: @escaping RCTPromiseRejectBlock
+    ) {
+        let user: LBUser? = (displayName != nil || avatarUrl != nil || externalUserId != nil)
+            ? LBUser(displayName: displayName ?? "", avatarUrl: avatarUrl, externalUserId: externalUserId)
+            : nil
+        let env: LBEnvironment = (environment == "develop") ? .develop : .production
+        let vodEnd = LivebuyRNBridge.vodEndBehaviorFromWire(vodEndBehavior)
+        let relay = accessTokenRelay
+        relay.failAll()
+        let provider: LBAccessTokenProvider = { [weak self] request in
+            try await relay.request(request) { body in
+                self?.sendEvent(withName: "LBAccessTokenRequest", body: body)
+            }
+        }
+        Task {
+            do {
+                try await Livebuy.configure(
+                    accessTokenProvider: provider, shopId: shopId,
+                    memberId: memberId, memberName: memberName, lang: lang,
+                    user: user, autoPipOnIntercept: autoPipOnIntercept,
+                    apiVersion: apiVersion.intValue,
+                    configFetchTimeoutMs: configFetchTimeoutMs.intValue,
+                    enableConversionAttribution: enableConversionAttribution,
+                    enablePowerProfileAdaptation: enablePowerProfileAdaptation,
+                    enableStatReporting: enableStatReporting,
+                    environment: env,
+                    vodEndBehavior: vodEnd
+                )
+                resolve(nil)
+            } catch LBSDKError.notConfigured {
+                reject("NOT_CONFIGURED", "access token rejected by server", nil)
+            } catch {
+                reject("CONFIGURE_ERROR", error.localizedDescription, Self.rejectionError(error))
+            }
+        }
+    }
+
+    @objc func resolveAccessToken(_ requestId: String, token: String, expiresAt: NSNumber) {
+        accessTokenRelay.resolve(requestId: requestId, token: token, expiresAt: expiresAt.doubleValue)
+    }
+
+    @objc func rejectAccessToken(_ requestId: String, message: String) {
+        accessTokenRelay.reject(requestId: requestId, message: message)
     }
 
     /// vod-end-loop-rn-core — pure JS wire string → native `LBVodEndBehavior` mapping.

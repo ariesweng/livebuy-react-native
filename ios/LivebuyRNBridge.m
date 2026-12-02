@@ -28,6 +28,31 @@ RCT_EXTERN_METHOD(configure:(nonnull NSString *)apiKey
                   resolver:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject)
 
+// sdk-access-token-rn-core: access-token mode — no apiKey / secret; tokens come from the JS
+// provider through the `LBAccessTokenRequest` event and resolveAccessToken / rejectAccessToken.
+RCT_EXTERN_METHOD(configureWithAccessToken:(NSString *)shopId
+                  memberId:(nullable NSString *)memberId
+                  memberName:(nullable NSString *)memberName
+                  lang:(nullable NSString *)lang
+                  displayName:(nullable NSString *)displayName
+                  avatarUrl:(nullable NSString *)avatarUrl
+                  externalUserId:(nullable NSString *)externalUserId
+                  autoPipOnIntercept:(BOOL)autoPipOnIntercept
+                  apiVersion:(nonnull NSNumber *)apiVersion
+                  configFetchTimeoutMs:(nonnull NSNumber *)configFetchTimeoutMs
+                  enableConversionAttribution:(BOOL)enableConversionAttribution
+                  enablePowerProfileAdaptation:(BOOL)enablePowerProfileAdaptation
+                  enableStatReporting:(BOOL)enableStatReporting
+                  environment:(NSString *)environment
+                  vodEndBehavior:(NSString *)vodEndBehavior
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject)
+RCT_EXTERN_METHOD(resolveAccessToken:(NSString *)requestId
+                  token:(NSString *)token
+                  expiresAt:(nonnull NSNumber *)expiresAt)
+RCT_EXTERN_METHOD(rejectAccessToken:(NSString *)requestId
+                  message:(NSString *)message)
+
 RCT_EXTERN_METHOD(registerListener)
 RCT_EXTERN_METHOD(unregisterListener)
 

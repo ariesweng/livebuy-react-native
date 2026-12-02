@@ -5,9 +5,17 @@ export { cartTrackAttributeFields } from './LivebuySDK';
 export { pickBackendErrorCode } from './LivebuySDK';
 // live-bid-rn-core — confirmBidWin 的 id 正規化（略過無法轉成整數的值）
 export { normalizeBuyingIds } from './LivebuySDK';
+// sdk-access-token-rn-core — access-token mode (no secret in the app)
+export type {
+  LBAccessTokenProvider,
+  LBAccessTokenRequest,
+  LBAccessTokenRequestReason,
+  LBAccessTokenResult,
+} from './accessTokenRelay';
 export type {
   LBUser,
   LBConfigOptions,
+  LBAccessTokenConfigOptions,
   LBProduct,
   // product-bridge-data-core — full LBProduct nested spec types
   LBSpec,

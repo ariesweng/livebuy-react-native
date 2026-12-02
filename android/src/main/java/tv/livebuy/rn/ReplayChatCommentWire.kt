@@ -1,7 +1,5 @@
 package tv.livebuy.rn
 
-import tv.livebuy.sdk.models.LBComment
-
 // rn-bridge-forward-backend-error-code-and-replay-raw-core — pure wire map for ONE revealed replay
 // comment on the `LBReplayChatRevealed` channel (core `onReplayChatRevealed`).
 //
@@ -12,11 +10,26 @@ import tv.livebuy.sdk.models.LBComment
 //     already sent before this change) and `composed_text` / `composed_name` / `composed_reply`;
 //   • only when non-null: `is_anonymous` (Boolean) / `host_name` / `reply_template` (String; `""` is
 //     a real value and is kept).
-// `composed_*` are passed in (the caller reads `LBComment.composedText` etc. in the SDK's current
-// language at emit time, same as the core payload) so this stays a pure, JVM-testable function.
+// rn-jvm-test-gate-allowlist-fix: takes the comment's already-read fields ([Raw]) instead of the SDK's
+// `LBComment`, so the file has zero SDK imports and the pure-JVM gate (jvm-test) can compile it.
+// [LivebuyRNModule] reads `LBComment` (incl. `composedText` etc. in the SDK's current language at
+// emit time, same as the core payload) and builds the [Raw].
 internal object ReplayChatCommentWire {
+    data class Raw(
+        val text: String,
+        val name: String,
+        val color: String,
+        val reply: String,
+        val replyColor: String,
+        val time: String,
+        val kind: String,
+        val isAnonymous: Boolean?,
+        val hostName: String?,
+        val replyTemplate: String?,
+    )
+
     fun row(
-        c: LBComment,
+        c: Raw,
         composedText: String,
         composedName: String,
         composedReply: String,
@@ -24,7 +37,7 @@ internal object ReplayChatCommentWire {
         val item = linkedMapOf<String, Any>(
             "text" to c.text, "name" to c.name, "color" to c.color,
             "reply" to c.reply, "reply_color" to c.replyColor,
-            "time" to c.time, "kind" to c.kind.rawValue,
+            "time" to c.time, "kind" to c.kind,
         )
         c.isAnonymous?.let { item["is_anonymous"] = it }
         c.hostName?.let { item["host_name"] = it }
@@ -34,8 +47,4 @@ internal object ReplayChatCommentWire {
         item["composed_reply"] = composedReply
         return item
     }
-
-    /** Production entry: composed values in the SDK's current language. */
-    fun row(c: LBComment): Map<String, Any> =
-        row(c, c.composedText, c.composedName, c.composedReply)
 }

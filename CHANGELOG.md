@@ -11,6 +11,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > read from this package's own `package.json` `version` field at release time; the channel itself
 > is version-agnostic.
 
+## [2.17.0] - 2026-12-02
+
+> **core，minor，新增公開 API、無 BREAKING。** 原生依賴：Android `4.34.0` → `4.35.0`；iOS podspec `~> 4.33` → `~> 4.35`（bridge 呼叫
+> `4.35.0` 才有的通行證 API，舊版原生無法編譯）。Podfile 的 `:podspec =>` URL 要指向 `v4.35.0`。見 `docs/release-notes/v4.35.0.md`。
+> 同步發 `livebuy-react-native-ui` `1.20.0`（只升 peer）；`livebuy-react-native-reference-ui` 本輪無變更、不發版。
+> 通行證模式需後端 `sdk-short-lived-token` 在正式機上線才能使用；舊的 `apiKey`＋`secret` 寫法不受影響。
+>
+> **驗證範圍**：`npm run typecheck`、`npx jest`、Android 純 JVM 測試通過；bridge 對已發佈原生 `4.35.0` 編譯通過（Android `compileDebugKotlin`、
+> iOS `swiftc -typecheck`）。**Android／iOS 模擬器與真機實測未做。**
+
+### Added
+
+- **通行證模式（access token）**（`sdk-access-token-rn-core`）：`LivebuySDK.configure({ accessTokenProvider, shopId, … })`，App 內不再需要
+  secret。原生 SDK 需要通行證時，bridge 送 `LBAccessTokenRequest` 事件，JS 呼叫 host 的 `accessTokenProvider(request)`（回傳
+  `{ token, expiresAt }`，`expiresAt` 為 Unix 秒），再經 `resolveAccessToken`／`rejectAccessToken` 回給原生；原生最多等 15 秒。
+  可選 `memberId`／`memberName`：開 App 時使用者已登入，第一張通行證就綁該會員。
+  新型別：`LBAccessTokenConfigOptions`、`LBAccessTokenProvider`、`LBAccessTokenRequest`、`LBAccessTokenRequestReason`、`LBAccessTokenResult`。
+- `apiKey`＋`secret` 與 `accessTokenProvider` 只能擇一；兩者都給或都沒給時 `configure()` 直接 reject、不呼叫原生。舊的
+  `apiKey`＋`secret` 寫法行為與 bridge 參數完全不變。
+
+### Changed
+
+- 原生依賴：Android `tv.livebuy:livebuy:4.34.0` → `4.35.0`、iOS `LivebuySDK` `~> 4.33` → `~> 4.35`（`rn-native-pin-4-35-0-core`）。
+- 內部：回放聊天列的 wire map 改由 bridge 先讀出 `LBComment` 欄位再交給純函式組裝，輸出內容不變（`rn-jvm-test-gate-allowlist-fix`）。
+
 ## [2.16.0] - 2026-11-27
 
 > **core，minor，無 BREAKING、公開 API 簽章與 wire shape 不變，但有升級後行為差異（見下方 ⚠️）。** 原生依賴：Android `4.33.1` → `4.34.0`；

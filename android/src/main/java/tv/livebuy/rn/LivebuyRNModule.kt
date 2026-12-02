@@ -19,7 +19,10 @@ import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.facebook.react.uimanager.UIManagerModule
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeout
 import tv.livebuy.sdk.LivebuySDK
 import tv.livebuy.sdk.core.LBEnvironment
 import tv.livebuy.sdk.core.config.SDKConfig
@@ -27,6 +30,9 @@ import tv.livebuy.sdk.events.LBCartResultCallback
 import tv.livebuy.sdk.events.LBEvent
 import tv.livebuy.sdk.events.LBShareContext
 import tv.livebuy.sdk.events.LivebuyEventListener
+import tv.livebuy.sdk.models.LBAccessToken
+import tv.livebuy.sdk.models.LBAccessTokenProvider
+import tv.livebuy.sdk.models.LBAccessTokenRequest
 import tv.livebuy.sdk.models.LBChannel
 import tv.livebuy.sdk.models.LBCheckoutItem
 import tv.livebuy.sdk.models.LBComment
@@ -67,6 +73,8 @@ internal class LivebuyRNModule(private val reactContext: ReactApplicationContext
     // Main-thread hop for methods that must run on the UI thread (resume-after-intercept-rn-core).
     private val mainHandler = Handler(Looper.getMainLooper())
     private val bridgeScope = CoroutineScope(Dispatchers.IO)
+    // sdk-access-token-rn-core: native token requests waiting for the JS provider.
+    private val accessTokenRequests = AccessTokenPendingTable<LBAccessToken>()
 
     private data class PoolEntry(
         val callback: LBCartResultCallback,
@@ -200,6 +208,8 @@ internal class LivebuyRNModule(private val reactContext: ReactApplicationContext
         // Unknown / anything but "develop" falls back to PRODUCTION (source-compatible safe default).
         val env = if (environment == "develop") LBEnvironment.DEVELOP else LBEnvironment.PRODUCTION
         val vodEnd = if (VodEndBehaviorWire.isAdvance(vodEndBehavior)) LBVodEndBehavior.ADVANCE else LBVodEndBehavior.LOOP
+        // sdk-access-token-rn-core: switching back to HMAC ends any token request still waiting.
+        failWaitingAccessTokenRequests()
         bridgeScope.launch {
             try {
                 LivebuySDK.configure(
@@ -225,6 +235,110 @@ internal class LivebuyRNModule(private val reactContext: ReactApplicationContext
                 promise.rejectWithBackendCode("CONFIGURE_ERROR", t.message ?: "configure failed", t)
             }
         }
+    }
+
+    /**
+     * Access-token mode (sdk-access-token-rn-core): same arguments as [configure] minus
+     * apiKey / secret, plus [memberId] / [memberName] for a user already logged in at app
+     * start. The native provider relays each token request to JS (`LBAccessTokenRequest`
+     * event) and waits for [resolveAccessToken] / [rejectAccessToken] (15 s limit).
+     */
+    @ReactMethod
+    fun configureWithAccessToken(
+        shopId: String,
+        memberId: String?,
+        memberName: String?,
+        lang: String?,
+        displayName: String?,
+        avatarUrl: String?,
+        externalUserId: String?,
+        autoPipOnIntercept: Boolean,
+        apiVersion: Double,
+        configFetchTimeoutMs: Double,
+        enableConversionAttribution: Boolean,
+        enablePowerProfileAdaptation: Boolean,
+        enableStatReporting: Boolean,
+        environment: String,
+        vodEndBehavior: String,
+        promise: Promise,
+    ) {
+        val user = if (displayName != null || avatarUrl != null || externalUserId != null)
+            LBUser(displayName = displayName ?: "", avatarUrl = avatarUrl, externalUserId = externalUserId)
+        else null
+        val env = if (environment == "develop") LBEnvironment.DEVELOP else LBEnvironment.PRODUCTION
+        val vodEnd = if (VodEndBehaviorWire.isAdvance(vodEndBehavior)) LBVodEndBehavior.ADVANCE else LBVodEndBehavior.LOOP
+        failWaitingAccessTokenRequests()
+        val provider: LBAccessTokenProvider = { request -> relayAccessTokenRequest(request) }
+        bridgeScope.launch {
+            try {
+                LivebuySDK.configure(
+                    context = reactContext.applicationContext,
+                    accessTokenProvider = provider,
+                    shopId = shopId,
+                    memberId = memberId,
+                    memberName = memberName,
+                    apiVersion = apiVersion.toInt(),
+                    lang = lang,
+                    user = user,
+                    autoPipOnIntercept = autoPipOnIntercept,
+                    configFetchTimeoutMs = configFetchTimeoutMs.toInt(),
+                    enableConversionAttribution = enableConversionAttribution,
+                    enablePowerProfileAdaptation = enablePowerProfileAdaptation,
+                    enableStatReporting = enableStatReporting,
+                    environment = env,
+                    vodEndBehavior = vodEnd,
+                )
+                promise.resolve(null)
+            } catch (e: LBError.NotConfigured) {
+                promise.rejectWithBackendCode("NOT_CONFIGURED", "access token rejected by server", e)
+            } catch (t: Throwable) {
+                promise.rejectWithBackendCode("CONFIGURE_ERROR", t.message ?: "configure failed", t)
+            }
+        }
+    }
+
+    @ReactMethod
+    fun resolveAccessToken(requestId: String, token: String, expiresAt: Double) {
+        val result = if (AccessTokenWire.isUsable(token, expiresAt)) {
+            Result.success(LBAccessToken(token, expiresAtUnixSeconds = expiresAt.toLong()))
+        } else {
+            Result.failure(AccessTokenRelayException("access token provider returned an empty token"))
+        }
+        accessTokenRequests.complete(requestId, result)
+    }
+
+    @ReactMethod
+    fun rejectAccessToken(requestId: String, message: String) {
+        accessTokenRequests.complete(
+            requestId, Result.failure(AccessTokenRelayException("access token provider failed: $message")),
+        )
+    }
+
+    /** Sends one native token request to JS and waits for its answer (15 s limit). */
+    private suspend fun relayAccessTokenRequest(request: LBAccessTokenRequest): LBAccessToken {
+        val requestId = UUID.randomUUID().toString()
+        try {
+            return withTimeout(AccessTokenWire.TIMEOUT_MS) {
+                suspendCancellableCoroutine { continuation ->
+                    accessTokenRequests.register(requestId) { result -> continuation.resumeWith(result) }
+                    emit(AccessTokenWire.EVENT_NAME, WritableNativeMap().apply {
+                        putString("requestId", requestId)
+                        putString("shopId", request.shopId)
+                        putString("memberId", request.memberId)
+                        putString("memberName", request.memberName)
+                        putString("reason", AccessTokenWire.reasonWire(request.reason.name))
+                    })
+                }
+            }
+        } catch (e: TimeoutCancellationException) {
+            throw AccessTokenRelayException("access token provider did not answer within 15 s")
+        } finally {
+            accessTokenRequests.remove(requestId)
+        }
+    }
+
+    private fun failWaitingAccessTokenRequests() {
+        accessTokenRequests.failAll(AccessTokenRelayException("access token request superseded by a new configure()"))
     }
 
     // MARK: - sdk-config bridge (add-sdk-config-transport, task 3.3)
@@ -1416,8 +1530,19 @@ internal class LivebuyRNModule(private val reactContext: ReactApplicationContext
     // the core's `CHAT_HISTORY_LOADED` comments; built by the pure [ReplayChatCommentWire.row].
     private fun commentsArray(comments: List<LBComment>): WritableNativeArray =
         WritableNativeArray().apply {
-            comments.forEach { c -> pushMap(flatWritableMap(ReplayChatCommentWire.row(c))) }
+            comments.forEach { c -> pushMap(flatWritableMap(replayChatRow(c))) }
         }
+
+    /** `LBComment` → [ReplayChatCommentWire.row], composed values in the SDK's current language. */
+    private fun replayChatRow(c: LBComment): Map<String, Any> =
+        ReplayChatCommentWire.row(
+            ReplayChatCommentWire.Raw(
+                text = c.text, name = c.name, color = c.color, reply = c.reply,
+                replyColor = c.replyColor, time = c.time, kind = c.kind.rawValue,
+                isAnonymous = c.isAnonymous, hostName = c.hostName, replyTemplate = c.replyTemplate,
+            ),
+            c.composedText, c.composedName, c.composedReply,
+        )
 
     /** Flat `Map` (String / Boolean / Number values only) → `WritableNativeMap`. */
     private fun flatWritableMap(entries: Map<String, Any>): WritableNativeMap =
