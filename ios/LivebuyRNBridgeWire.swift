@@ -49,7 +49,9 @@ extension LivebuyRNBridge {
     }
 
     /// One `LBReplayChatRevealed` row. `composed_*` always; `is_anonymous` / `host_name` /
-    /// `reply_template` only when non-nil (`""` is a real value and is kept).
+    /// `reply_template` / `ai_name` / `id` / `author` only when non-nil (`""` is a real value and is
+    /// kept). `id` / `author` (replay-chat-id-author-rn-core) let the host report / block a replay
+    /// comment; they need an iOS core that has `LBComment.id` / `author` / `aiName`.
     static func replayChatCommentRow(_ c: LBComment, composedText: String,
                                      composedName: String, composedReply: String) -> [String: Any] {
         var row: [String: Any] = [
@@ -62,6 +64,9 @@ extension LivebuyRNBridge {
         if let anonymous = c.isAnonymous { row["is_anonymous"] = anonymous }
         if let hostName = c.hostName { row["host_name"] = hostName }
         if let replyTemplate = c.replyTemplate { row["reply_template"] = replyTemplate }
+        if let aiName = c.aiName { row["ai_name"] = aiName }
+        if let id = c.id { row["id"] = id }
+        if let author = c.author { row["author"] = author }
         return row
     }
 

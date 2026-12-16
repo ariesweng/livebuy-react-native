@@ -9,7 +9,9 @@ package tv.livebuy.rn
 //   • always: `text` / `name` / `color` / `reply` / `reply_color` / `time` / `kind` (bridge-only key,
 //     already sent before this change) and `composed_text` / `composed_name` / `composed_reply`;
 //   • only when non-null: `is_anonymous` (Boolean) / `host_name` / `reply_template` (String; `""` is
-//     a real value and is kept).
+//     a real value and is kept);
+//   • replay-chat-id-author-rn-core — only when non-null, same omit rule: `ai_name` / `id` / `author`
+//     (String; `id` / `author` let the host report / block a replay comment).
 // rn-jvm-test-gate-allowlist-fix: takes the comment's already-read fields ([Raw]) instead of the SDK's
 // `LBComment`, so the file has zero SDK imports and the pure-JVM gate (jvm-test) can compile it.
 // [LivebuyRNModule] reads `LBComment` (incl. `composedText` etc. in the SDK's current language at
@@ -26,6 +28,9 @@ internal object ReplayChatCommentWire {
         val isAnonymous: Boolean?,
         val hostName: String?,
         val replyTemplate: String?,
+        val aiName: String? = null,
+        val id: String? = null,
+        val author: String? = null,
     )
 
     fun row(
@@ -42,6 +47,9 @@ internal object ReplayChatCommentWire {
         c.isAnonymous?.let { item["is_anonymous"] = it }
         c.hostName?.let { item["host_name"] = it }
         c.replyTemplate?.let { item["reply_template"] = it }
+        c.aiName?.let { item["ai_name"] = it }
+        c.id?.let { item["id"] = it }
+        c.author?.let { item["author"] = it }
         item["composed_text"] = composedText
         item["composed_name"] = composedName
         item["composed_reply"] = composedReply

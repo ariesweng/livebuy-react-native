@@ -35,7 +35,11 @@ Pod::Spec.new do |s|
   # core is now published as a CocoaPods pod (livebuy-ios-sdk/LivebuySDK.podspec —
   # a vendored LivebuySDK.xcframework + the pinned AWS IVS 1.52.0 engine),
   # mirroring the SwiftPM dist. Declared here so autolink pulls it transitively:
-  # `~> 4.35` = CocoaPods optimistic operator, [4.35.0, 5.0.0). Floor raised from `4.33`
+  # `~> 4.36` = CocoaPods optimistic operator, [4.36.0, 5.0.0). Floor raised from `4.35`
+  # (rn-native-pin-4-36-0-core) because the bridge calls `Livebuy.reportComment` / `blockUser` / `unblockUser` /
+  # `fetchBlockedUsers` / `isOwnAuthorKey`, reads `sdkConfig.moderation`, `LBComment.id` / `author` / `aiName`,
+  # `LBPushMsg.author` / `aiName`, `LBPinnedMessage.author` and `LBMessageKind.greeting`, which exist only from iOS SDK 4.36.0
+  # (sdk-comment-moderation-ios-core and siblings). Previous floor `4.35`, raised from `4.33`
   # (rn-native-pin-4-35-0-core) because the bridge's `configureWithAccessToken` calls
   # `Livebuy.configure(accessTokenProvider:shopId:memberId:memberName:…)` and uses `LBAccessToken` /
   # `LBAccessTokenRequest` (sdk-access-token-rn-core), which exist only from iOS SDK 4.35.0
@@ -64,7 +68,7 @@ Pod::Spec.new do |s|
   # is a point-in-time snapshot of "current major line", not a lock on one version — it
   # will need bumping again if core ever cuts a new major; don't assume `4.0` stays the
   # answer forever.
-  s.dependency "LivebuySDK", "~> 4.35"
+  s.dependency "LivebuySDK", "~> 4.36"
   #
   # RESOLUTION — the consumer's Podfile MUST make the `LivebuySDK` pod findable
   # (exactly like SwiftPM consumers add `.package(url:)`, or the Android SDK's

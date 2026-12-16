@@ -195,6 +195,38 @@ RCT_EXTERN_METHOD(confirmBidWin:(NSString *)videoId
                   resolver:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject)
 
+// sdk-comment-moderation-rn-core — 留言檢舉 / 封鎖 / 解除封鎖 / 封鎖名單.
+// reportComment / blockUser take a dictionary (optional `note`); every id is a String (no NSNumber args).
+RCT_EXTERN_METHOD(reportComment:(NSDictionary *)options
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject)
+
+RCT_EXTERN_METHOD(blockUser:(NSDictionary *)options
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject)
+
+RCT_EXTERN_METHOD(unblockUser:(NSString *)blockId
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject)
+
+RCT_EXTERN_METHOD(fetchBlockedUsers:(NSString *)shopId
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject)
+
+// comment-own-author-key-rn-core — 這個作者鍵是不是自己送出的留言（原生 core 記憶體集合，4.36.0 起）.
+RCT_EXTERN_METHOD(isOwnAuthorKey:(NSString *)author
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject)
+
+// moderation-terms-persistence-rn-core — 條款同意（裝置層級，UserDefaults `lb_moderation_terms_accepted`）.
+// The Bool is declared `BOOL` (not NSNumber), per rn-ios-bridge-arg-types-core.
+RCT_EXTERN_METHOD(getModerationTermsAccepted:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject)
+
+RCT_EXTERN_METHOD(setModerationTermsAccepted:(BOOL)accepted
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject)
+
 // addcart-track ④ — token 平台結帳前回報 cart token (POST /sdk/video/addcart/track).
 RCT_EXTERN_METHOD(reportCartTrack:(NSString *)shopId
                   buyNo:(NSString *)buyNo

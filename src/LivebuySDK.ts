@@ -1,5 +1,6 @@
 import { NativeModules } from 'react-native';
 import type { SDKConfig } from './SDKConfig';
+import { withModeration } from './SDKConfig';
 import {
   registerJsPendingRetry,
   takeJsPendingRetry,
@@ -199,7 +200,7 @@ export interface LBConfigOptions {
  * SDK calls {@link LBAccessTokenConfigOptions.accessTokenProvider} whenever it needs a
  * token (first request, within 60 s of expiry, after the backend rejects one, and when
  * `login` / `clearUser` change the member); the provider normally asks the host's own
- * server, which calls the Livebuy Open API `POST /api/v1/open/sdk/token`. Every other
+ * server, which calls the Livebuy Open API `POST /v1/open/sdk/token`. Every other
  * option behaves as in {@link LBConfigOptions}.
  */
 export interface LBAccessTokenConfigOptions extends Omit<LBConfigOptions, 'apiKey' | 'secret' | 'accessTokenProvider' | 'memberId' | 'memberName'> {
@@ -214,8 +215,7 @@ export interface LBAccessTokenConfigOptions extends Omit<LBConfigOptions, 'apiKe
   /**
    * Member already logged in at app start: the first token is then requested for this
    * member, and a following `login()` for the same member reuses it. Does not log in by
-   * itself. Honored by the native iOS SDK; the Android SDK accepts it once its native
-   * core supports it.
+   * itself. Honored on iOS and Android (native core 4.35.0+).
    */
   memberId?: string;
   memberName?: string;
@@ -1543,6 +1543,45 @@ export interface LBBidConfirmItem {
   errorCode: string | null;
 }
 
+// MARK: - Comment moderation (sdk-comment-moderation-rn-core)
+//
+// 留言檢舉 / 封鎖（App Store Guideline 1.2）。四個動作全部委派原生 core（iOS `Livebuy.reportComment` /
+// `blockUser` / `unblockUser` / `fetchBlockedUsers`、Android 同名 `LivebuySDK` suspend fun），RN 不自建 HTTP、
+// 不做參數檢查（`reason` 的 1..5 範圍由原生本機檢查，單一來源）。`commentId` / `blockId` 在 JS 一律是 string，
+// 與原生一致。
+
+/** {@link LivebuySDK.reportComment} 的參數（對齊原生 `reportComment(videoId:commentId:reason:note:)`）。 */
+export interface LBReportCommentOptions {
+  videoId: string;
+  commentId: string;
+  /** 檢舉理由 id（1..5，與 `sdkConfig.moderation.reportReasons[].id` 同源）；範圍外由原生本機失敗。 */
+  reason: number;
+  /** 補充說明（選填，原生截斷到 200 字）；省略時 bridge 不帶此 key。 */
+  note?: string;
+}
+
+/** {@link LivebuySDK.blockUser} 的參數（對齊原生 `blockUser(videoId:commentId:)`）。 */
+export interface LBBlockUserOptions {
+  videoId: string;
+  commentId: string;
+}
+
+/**
+ * {@link LivebuySDK.blockUser} 的回傳（對齊原生 `LBBlockResult`）。`authors` 是被封鎖者的作者鍵（可能為空），
+ * host 據此清掉畫面上 `author` 相符的留言；對自動留言封鎖時 `blockId === '0'`、`authors` 為空。
+ */
+export interface LBBlockResult {
+  blockId: string;
+  authors: string[];
+}
+
+/** {@link LivebuySDK.fetchBlockedUsers} 的單筆（對齊原生 `LBBlockedUser`）。`time` 為後端原樣 `Y-m-d H:i:s`。 */
+export interface LBBlockedUser {
+  blockId: string;
+  name: string;
+  time: string;
+}
+
 /**
  * live-bid-rn-core — {@link LivebuySDK.confirmBidWin} 的 id 正規化（純函式，無副作用）。對齊原生
  * `confirmBidWin(videoId:buyingIds:[String])` 便利 overload 的「無法轉成整數的值略過」：
@@ -1993,7 +2032,7 @@ const LivebuySDK = {
    * Cache is owned by the native side — JS receives a read-only snapshot.
    */
   getSdkConfig(): Promise<SDKConfig> {
-    return LivebuyRNBridge.getSdkConfig();
+    return Promise.resolve(LivebuyRNBridge.getSdkConfig()).then(withModeration);
   },
 
   /**
@@ -2401,6 +2440,121 @@ const LivebuySDK = {
     return Promise.resolve(LivebuyRNBridge.confirmBidWin(videoId, ids)).catch((e: unknown) => {
       throw toTypedBridgeRejection(e);
     });
+  },
+
+  /**
+   * 檢舉一則留言（sdk-comment-moderation-rn-core，parity iOS `Livebuy.reportComment` / Android
+   * `LivebuySDK.reportComment`；`POST /sdk/video/comment/report`，訪客可用）。成功 resolve `void`；重複檢舉
+   * 後端也回成功（冪等）。
+   *
+   * JS 只轉送參數：`note` 省略時 bridge 不帶 key；`reason` 不在 JS 檢查——範圍外（非 1..5）由原生本機以
+   * `serverError(400)` 失敗，reject `{ type: 'serverError', code: 400, message }`，不送請求。後端非 200 reject
+   * `{ type: 'serverError', code, message, backendErrorCode? }`（`comment_not_found` / `report_not_allowed`）。
+   * 被限流（`rate_limited`）原生沿用「聊天限流」錯誤，bridge 以 `LB_ERROR` reject（原樣丟出），host 以
+   * `userInfo.backendErrorCode === 'rate_limited'` 辨識。`configure` 尚未完成：reject `NOT_CONFIGURED`。
+   */
+  reportComment(options: LBReportCommentOptions): Promise<void> {
+    const args: Record<string, string | number> = {
+      videoId: options.videoId,
+      commentId: options.commentId,
+      reason: options.reason,
+    };
+    if (typeof options.note === 'string') args.note = options.note;
+    return Promise.resolve(LivebuyRNBridge.reportComment(args))
+      .then(() => undefined)
+      .catch((e: unknown) => {
+        throw toTypedBridgeRejection(e);
+      });
+  },
+
+  /**
+   * 封鎖留言作者（sdk-comment-moderation-rn-core，parity iOS `Livebuy.blockUser` / Android
+   * `LivebuySDK.blockUser`；`POST /sdk/user/block`，訪客可用）。作者由伺服器從留言反查，只影響自己的畫面。
+   * resolve {@link LBBlockResult}；reject 規則同 {@link reportComment}（`block_not_allowed` /
+   * `comment_not_found` 等見 `backendErrorCode`）。
+   */
+  blockUser(options: LBBlockUserOptions): Promise<LBBlockResult> {
+    return Promise.resolve(
+      LivebuyRNBridge.blockUser({ videoId: options.videoId, commentId: options.commentId }),
+    ).catch((e: unknown) => {
+      throw toTypedBridgeRejection(e);
+    });
+  },
+
+  /**
+   * 解除封鎖（sdk-comment-moderation-rn-core，parity iOS `Livebuy.unblockUser` / Android
+   * `LivebuySDK.unblockUser`；`POST /sdk/user/unblock`）。`blockId` 來自 {@link blockUser} /
+   * {@link fetchBlockedUsers}；不存在、已解除或屬於他人 → reject `serverError` 且
+   * `backendErrorCode === 'block_not_found'`。
+   */
+  unblockUser(blockId: string): Promise<void> {
+    return Promise.resolve(LivebuyRNBridge.unblockUser(blockId))
+      .then(() => undefined)
+      .catch((e: unknown) => {
+        throw toTypedBridgeRejection(e);
+      });
+  },
+
+  /**
+   * 我在某商家的封鎖名單（sdk-comment-moderation-rn-core，parity iOS `Livebuy.fetchBlockedUsers` / Android
+   * `LivebuySDK.fetchBlockedUsers`；`POST /sdk/user/blocks`，新到舊、最多 500 筆）。空名單 resolve `[]`。
+   */
+  fetchBlockedUsers(shopId: string): Promise<LBBlockedUser[]> {
+    return Promise.resolve(LivebuyRNBridge.fetchBlockedUsers(shopId)).catch((e: unknown) => {
+      throw toTypedBridgeRejection(e);
+    });
+  },
+
+  /**
+   * 這個作者鍵是不是「自己」送出的留言（comment-own-author-key-rn-core；parity iOS `Livebuy.isOwnAuthorKey` /
+   * Android `LivebuySDK.isOwnAuthorKey`，原生 `4.36.0` 起）。
+   *
+   * 送出留言發生在原生播放器內，作者鍵由原生 core 在「自己送出留言成功」時記在記憶體；JS 只轉送查詢。
+   * `null` / `undefined` / 空字串 / 純空白 → 直接 resolve `false`，不進 bridge。
+   * 只有原生回 `true` 才 resolve `true`；bridge 缺此方法（舊原生模組）、原生 reject、或回非布林 → resolve `false`
+   * （降級＝行為等同沒有此功能），不會 reject。尚未 `configure` 時原生回 `false`。
+   * 純記憶體：app 重啟後、送出任何留言之前，自己的舊留言比對不到（已知限制）；{@link clearUser} 會清空。
+   */
+  isOwnAuthorKey(author: string | null | undefined): Promise<boolean> {
+    if (typeof author !== 'string' || author.trim() === '') return Promise.resolve(false);
+    const bridge = (LivebuyRNBridge ?? {}) as { isOwnAuthorKey?: (author: string) => unknown };
+    if (typeof bridge.isOwnAuthorKey !== 'function') return Promise.resolve(false);
+    try {
+      return Promise.resolve(bridge.isOwnAuthorKey(author))
+        .then((v: unknown) => v === true)
+        .catch(() => false);
+    } catch {
+      return Promise.resolve(false);
+    }
+  },
+
+  /**
+   * 使用者是否已同意留言檢舉與封鎖條款（moderation-terms-persistence-rn-core；與 iOS view-model
+   * `UserDefaultsModerationTermsStore.isAccepted` / Android `SharedPrefsModerationTermsStore.isAccepted`
+   * 讀同一個位置，key `lb_moderation_terms_accepted`）。只存裝置、後端不記錄。
+   *
+   * 裝置層級偏好：**不需要 `configure`**（未 configure 也不會 reject `NOT_CONFIGURED`），
+   * 且 {@link clearUser} **不會清除**。沒有已存的值 → `false`；只有原生回 `true` 才 resolve `true`。
+   */
+  getModerationTermsAccepted(): Promise<boolean> {
+    return Promise.resolve(LivebuyRNBridge.getModerationTermsAccepted())
+      .then((v: unknown) => v === true)
+      .catch((e: unknown) => {
+        throw toTypedBridgeRejection(e);
+      });
+  },
+
+  /**
+   * 記下使用者是否同意留言檢舉與封鎖條款（對應 view-model `ModerationTermsStore.markAccepted()` 即
+   * `setModerationTermsAccepted(true)`）。同 {@link getModerationTermsAccepted}：裝置層級、不需 `configure`、
+   * {@link clearUser} 不清除。成功 resolve `undefined`；原生寫入失敗 reject `LB_ERROR`。
+   */
+  setModerationTermsAccepted(accepted: boolean): Promise<void> {
+    return Promise.resolve(LivebuyRNBridge.setModerationTermsAccepted(accepted))
+      .then(() => undefined)
+      .catch((e: unknown) => {
+        throw toTypedBridgeRejection(e);
+      });
   },
 
   /**

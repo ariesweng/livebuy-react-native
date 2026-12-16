@@ -20,7 +20,7 @@ export interface LBAccessTokenRequest {
 }
 
 export interface LBAccessTokenResult {
-  /** The token from `POST /api/v1/open/sdk/token` (`data.token`). */
+  /** The token from `POST /v1/open/sdk/token` (`data.token`). */
   token: string;
   /** Expiry as Unix seconds (`data.expires_at`). */
   expiresAt: number;

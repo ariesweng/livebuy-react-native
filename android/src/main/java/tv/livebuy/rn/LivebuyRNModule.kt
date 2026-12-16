@@ -1111,6 +1111,136 @@ internal class LivebuyRNModule(private val reactContext: ReactApplicationContext
         }
     }
 
+    // MARK: - Comment moderation (sdk-comment-moderation-rn-core, parity Android sdk-comment-moderation-android-core)
+
+    /**
+     * 檢舉／封鎖共用的 reject 轉換（與 [placeBid] 同一套 code 規則）：`ServerError` → 其 inner code（如 `400`
+     * 理由超出範圍、`404` 找不到）；未 configure（`IllegalStateException`）→ `NOT_CONFIGURED`；其他（含
+     * `ChatRateLimited` 即後端 `rate_limited`）→ `LB_ERROR`。後端 `error_code` 經 [rejectWithBackendCode] 放進
+     * `userInfo.backendErrorCode`。不新增 reject 類型。
+     */
+    private fun Promise.rejectModeration(t: Throwable, what: String) {
+        when (t) {
+            is LBError.ServerError -> rejectWithBackendCode(t.code.toString(), t.message ?: "$what failed", t)
+            is IllegalStateException -> rejectWithBackendCode("NOT_CONFIGURED", "configure() not yet called", t)
+            else -> rejectWithBackendCode("LB_ERROR", t.message ?: "$what failed", t)
+        }
+    }
+
+    /**
+     * 檢舉留言。委派 `LivebuySDK.reportComment(videoId, commentId, reason, note)`；`reason` 不在 bridge 檢查
+     * （原生本機檢查 1..5）；`note` 缺 key / null → `null`。
+     */
+    @ReactMethod
+    fun reportComment(options: ReadableMap, promise: Promise) {
+        val videoId = if (options.hasKey("videoId")) options.getString("videoId") else null
+        val commentId = if (options.hasKey("commentId")) options.getString("commentId") else null
+        if (videoId == null || commentId == null || !options.hasKey("reason") || options.isNull("reason")) {
+            promise.reject("LB_ERROR", "reportComment requires videoId, commentId and reason")
+            return
+        }
+        val reason = options.getInt("reason")
+        val note = if (options.hasKey("note") && !options.isNull("note")) options.getString("note") else null
+        bridgeScope.launch {
+            try {
+                LivebuySDK.reportComment(videoId, commentId, reason, note)
+                promise.resolve(null)
+            } catch (t: Throwable) {
+                promise.rejectModeration(t, "reportComment")
+            }
+        }
+    }
+
+    /** 封鎖留言作者。委派 `LivebuySDK.blockUser(videoId, commentId)`，resolve `{blockId, authors}`。 */
+    @ReactMethod
+    fun blockUser(options: ReadableMap, promise: Promise) {
+        val videoId = if (options.hasKey("videoId")) options.getString("videoId") else null
+        val commentId = if (options.hasKey("commentId")) options.getString("commentId") else null
+        if (videoId == null || commentId == null) {
+            promise.reject("LB_ERROR", "blockUser requires videoId and commentId")
+            return
+        }
+        bridgeScope.launch {
+            try {
+                val result = LivebuySDK.blockUser(videoId, commentId)
+                promise.resolve(WritableNativeMap().apply {
+                    putString("blockId", result.blockId)
+                    putArray("authors", WritableNativeArray().apply { result.authors.forEach { pushString(it) } })
+                })
+            } catch (t: Throwable) {
+                promise.rejectModeration(t, "blockUser")
+            }
+        }
+    }
+
+    /** 解除封鎖。委派 `LivebuySDK.unblockUser(blockId)`。 */
+    @ReactMethod
+    fun unblockUser(blockId: String, promise: Promise) {
+        bridgeScope.launch {
+            try {
+                LivebuySDK.unblockUser(blockId)
+                promise.resolve(null)
+            } catch (t: Throwable) {
+                promise.rejectModeration(t, "unblockUser")
+            }
+        }
+    }
+
+    /** 封鎖名單。委派 `LivebuySDK.fetchBlockedUsers(shopId)`，resolve `[{blockId, name, time}]`。 */
+    @ReactMethod
+    fun fetchBlockedUsers(shopId: String, promise: Promise) {
+        bridgeScope.launch {
+            try {
+                val users = LivebuySDK.fetchBlockedUsers(shopId)
+                promise.resolve(WritableNativeArray().apply {
+                    users.forEach { u ->
+                        pushMap(WritableNativeMap().apply {
+                            putString("blockId", u.blockId)
+                            putString("name", u.name)
+                            putString("time", u.time)
+                        })
+                    }
+                })
+            } catch (t: Throwable) {
+                promise.rejectModeration(t, "fetchBlockedUsers")
+            }
+        }
+    }
+
+    // comment-own-author-key-rn-core — 這個作者鍵是不是自己送出的留言。委派 `LivebuySDK.isOwnAuthorKey`
+    // （純記憶體、同步、尚未 configure → false），不 reject。
+    @ReactMethod
+    fun isOwnAuthorKey(author: String?, promise: Promise) {
+        promise.resolve(LivebuySDK.isOwnAuthorKey(author))
+    }
+
+    // moderation-terms-persistence-rn-core — 條款同意（裝置層級，SharedPreferences `lb_sdk_prefs` /
+    // `lb_moderation_terms_accepted`，與 Android view-model 同一處）。不經 SDK 實例、不檢查 configure，
+    // `clearUser()` 不清。讀寫邏輯在零 Android 相依的 [ModerationTermsPrefs]（JVM 可測）。
+    private fun moderationTermsStore(): ModerationTermsPrefs.Store {
+        val prefs = reactApplicationContext.getSharedPreferences(ModerationTermsPrefs.PREFS_NAME, android.content.Context.MODE_PRIVATE)
+        return object : ModerationTermsPrefs.Store {
+            override fun getBoolean(key: String, default: Boolean): Boolean = prefs.getBoolean(key, default)
+            override fun putBoolean(key: String, value: Boolean): Boolean = prefs.edit().putBoolean(key, value).commit()
+        }
+    }
+
+    /** 讀條款同意；沒有已存的值 → `false`。 */
+    @ReactMethod
+    fun getModerationTermsAccepted(promise: Promise) {
+        promise.resolve(ModerationTermsPrefs.read(moderationTermsStore()))
+    }
+
+    /** 寫條款同意；`commit()` 失敗 reject `LB_ERROR`。 */
+    @ReactMethod
+    fun setModerationTermsAccepted(accepted: Boolean, promise: Promise) {
+        if (ModerationTermsPrefs.write(moderationTermsStore(), accepted)) {
+            promise.resolve(null)
+        } else {
+            promise.reject("LB_ERROR", "setModerationTermsAccepted failed to persist")
+        }
+    }
+
     // addcart-track ④ — token 平台結帳前回報 cart token (POST /sdk/video/addcart/track).
     // 委派 native LivebuySDK.reportCartTrack（conditional token、不自建 HTTP）。
     @ReactMethod
@@ -1540,6 +1670,7 @@ internal class LivebuyRNModule(private val reactContext: ReactApplicationContext
                 text = c.text, name = c.name, color = c.color, reply = c.reply,
                 replyColor = c.replyColor, time = c.time, kind = c.kind.rawValue,
                 isAnonymous = c.isAnonymous, hostName = c.hostName, replyTemplate = c.replyTemplate,
+                aiName = c.aiName, id = c.id, author = c.author,
             ),
             c.composedText, c.composedName, c.composedReply,
         )

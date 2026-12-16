@@ -893,6 +893,136 @@ final class LivebuyRNBridge: RCTEventEmitter {
         }
     }
 
+    // MARK: - Comment moderation (sdk-comment-moderation-rn-core, parity iOS sdk-comment-moderation-ios-core)
+
+    /// 檢舉／封鎖共用的 reject 轉換：未 configure → `NOT_CONFIGURED`；`LBError.serverError` → 其 inner code
+    /// 字串（如 `400` 理由超出範圍、`404` 找不到）；其他（含 `.chatRateLimited` 即後端 `rate_limited`）→
+    /// `LB_ERROR`。後端 `error_code` 經 `rejectionError` 放進 `userInfo.backendErrorCode`。不新增 reject 類型。
+    private static func rejectModeration(
+        _ error: Error, _ reject: RCTPromiseRejectBlock
+    ) {
+        if case LBSDKError.notConfigured = error {
+            reject("NOT_CONFIGURED", "configure() not yet called", nil)
+        } else if let lbError = error as? LBError, case .serverError(let code, let message) = lbError {
+            reject(String(code), message, Self.rejectionError(lbError))
+        } else {
+            reject("LB_ERROR", error.localizedDescription, Self.rejectionError(error))
+        }
+    }
+
+    /// 檢舉留言。委派 `Livebuy.reportComment(videoId:commentId:reason:note:)`；`reason` 不在 bridge 檢查
+    /// （原生本機檢查 1..5）；`note` 缺 key / NSNull → `nil`。
+    @objc func reportComment(
+        _ options: NSDictionary,
+        resolver resolve: @escaping RCTPromiseResolveBlock,
+        rejecter reject: @escaping RCTPromiseRejectBlock
+    ) {
+        guard let videoId = options["videoId"] as? String,
+              let commentId = options["commentId"] as? String,
+              let reason = (options["reason"] as? NSNumber)?.intValue else {
+            reject("LB_ERROR", "reportComment requires videoId, commentId and reason", nil)
+            return
+        }
+        let note = options["note"] as? String
+        Task {
+            do {
+                try await Livebuy.reportComment(videoId: videoId, commentId: commentId, reason: reason, note: note)
+                resolve(nil)
+            } catch {
+                Self.rejectModeration(error, reject)
+            }
+        }
+    }
+
+    /// 封鎖留言作者。委派 `Livebuy.blockUser(videoId:commentId:)`，resolve `{blockId, authors}`。
+    @objc func blockUser(
+        _ options: NSDictionary,
+        resolver resolve: @escaping RCTPromiseResolveBlock,
+        rejecter reject: @escaping RCTPromiseRejectBlock
+    ) {
+        guard let videoId = options["videoId"] as? String,
+              let commentId = options["commentId"] as? String else {
+            reject("LB_ERROR", "blockUser requires videoId and commentId", nil)
+            return
+        }
+        Task {
+            do {
+                let result = try await Livebuy.blockUser(videoId: videoId, commentId: commentId)
+                resolve(["blockId": result.blockId, "authors": result.authors])
+            } catch {
+                Self.rejectModeration(error, reject)
+            }
+        }
+    }
+
+    /// 解除封鎖。委派 `Livebuy.unblockUser(blockId:)`。
+    @objc func unblockUser(
+        _ blockId: String,
+        resolver resolve: @escaping RCTPromiseResolveBlock,
+        rejecter reject: @escaping RCTPromiseRejectBlock
+    ) {
+        Task {
+            do {
+                try await Livebuy.unblockUser(blockId: blockId)
+                resolve(nil)
+            } catch {
+                Self.rejectModeration(error, reject)
+            }
+        }
+    }
+
+    /// 封鎖名單。委派 `Livebuy.fetchBlockedUsers(shopId:)`，resolve `[{blockId, name, time}]`。
+    @objc func fetchBlockedUsers(
+        _ shopId: String,
+        resolver resolve: @escaping RCTPromiseResolveBlock,
+        rejecter reject: @escaping RCTPromiseRejectBlock
+    ) {
+        Task {
+            do {
+                let users = try await Livebuy.fetchBlockedUsers(shopId: shopId)
+                resolve(users.map { ["blockId": $0.blockId, "name": $0.name, "time": $0.time] })
+            } catch {
+                Self.rejectModeration(error, reject)
+            }
+        }
+    }
+
+    // MARK: - 自己的作者鍵（comment-own-author-key-rn-core）
+
+    /// 這個作者鍵是不是自己送出的留言。委派 `Livebuy.isOwnAuthorKey`（純記憶體、同步、尚未 configure → false），
+    /// 不 reject。
+    @objc func isOwnAuthorKey(
+        _ author: String,
+        resolver resolve: @escaping RCTPromiseResolveBlock,
+        rejecter reject: @escaping RCTPromiseRejectBlock
+    ) {
+        resolve(Livebuy.isOwnAuthorKey(author))
+    }
+
+    // MARK: - 條款同意（moderation-terms-persistence-rn-core）
+
+    /// 條款同意的儲存 key——與 iOS view-model `UserDefaultsModerationTermsStore.key` 逐字相同
+    /// （RN 與原生 view-model 讀同一份資料）。裝置層級：不經 SDK 實例、不檢查 configure，`clearUser()` 不清。
+    private static let moderationTermsKey = "lb_moderation_terms_accepted"
+
+    /// 讀 `UserDefaults.standard` 的 Bool；沒有已存的值 → `false`。
+    @objc func getModerationTermsAccepted(
+        _ resolve: @escaping RCTPromiseResolveBlock,
+        rejecter reject: @escaping RCTPromiseRejectBlock
+    ) {
+        resolve(UserDefaults.standard.bool(forKey: Self.moderationTermsKey))
+    }
+
+    /// 寫 `UserDefaults.standard` 的 Bool（`UserDefaults.set` 沒有失敗路徑）。
+    @objc func setModerationTermsAccepted(
+        _ accepted: Bool,
+        resolver resolve: @escaping RCTPromiseResolveBlock,
+        rejecter reject: @escaping RCTPromiseRejectBlock
+    ) {
+        UserDefaults.standard.set(accepted, forKey: Self.moderationTermsKey)
+        resolve(nil)
+    }
+
     // MARK: - reportCartTrack (addcart-track ④, POST /sdk/video/addcart/track)
 
     /// token 平台結帳前回報自家 cart token（`track.mode == .token`）。委派 native

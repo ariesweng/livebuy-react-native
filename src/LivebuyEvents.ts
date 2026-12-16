@@ -410,6 +410,12 @@ export interface LBChatRawWireFields {
   host_name?: string;
   /** 回覆句型（含 `{live_master}` 佔位符）。 */
   reply_template?: string;
+  /**
+   * AI 回覆名稱（店家設定的「AI 留言名稱」；chat-greeting-ai-name-rn-core）。只在 `kind === "ai_reply"`
+   * 的列出現，值可為 `""`（店家沒設定；原生 core 組名字時改走直播主名規則）。後端沒送或原生 core 版本較舊時
+   * absent。原生 core 已依「`ai_name` 非空用它」組好 `composed_name`，顯示名字請用 `composed_name`。
+   */
+  ai_name?: string;
 }
 
 /**
@@ -451,7 +457,7 @@ export interface LBPollPushItem
   text: string;
   color: string;
   name: string;
-  /** 判型 wire 字串（narrate / comment / host / host_reply / ai_reply / onsale / event；未知直通）。 */
+  /** 判型 wire 字串（narrate / comment / host / host_reply / ai_reply / onsale / event / greeting（歡迎訊息）；未知直通）。 */
   kind: string;
   reply: string;
   reply_color: string;
@@ -464,6 +470,11 @@ export interface LBPollPushItem
   /** 已格式化開賣價（onsale 才有；組字 onsale 句型也用它）。 */
   price?: string;
   id?: string;
+  /**
+   * 作者鍵（16 字元十六進位；sdk-comment-moderation-rn-core）。後端有送才帶，缺 key 為 `undefined`（舊後端或
+   * 搭配未含留言封鎖的原生 core）。host 用它對應 `blockUser` 回傳的 `authors` 清畫面。
+   */
+  author?: string;
 }
 
 /** `POLL_RECEIVED` 的單筆 `user`（加入觀看）/ `rush`（搶購）。 */
@@ -494,6 +505,8 @@ export interface LBPollTopItem
   text: string;
   name: string;
   id: number;
+  /** 作者鍵；說明同 {@link LBPollPushItem.author}。 */
+  author?: string;
 }
 
 /**
@@ -515,6 +528,11 @@ export interface LBPollReceivedParams {
   live_end?: number;
   /** 置頂留言；取消釘選時 absent。 */
   top?: LBPollTopItem;
+  /**
+   * 被移除（檢舉處理 / 封鎖）的留言 id（sdk-comment-moderation-rn-core）。原生 core 以字串送出；每輪可能重複出現
+   * （去重由 host 以 id 比對）；沒有時為 `undefined` 或 `[]`，視原生 core 版本而定。
+   */
+  removed?: string[];
   [key: string]: unknown;
 }
 
@@ -530,9 +548,14 @@ export interface LBPollReceivedParams {
  * 才帶）與原生 core 組好的 `composed_text` / `composed_name` / `composed_reply`（需含 chat-raw-compose
  * 的原生 core 版本；缺時請退回 `text` / `name` / `reply`）。`onReplayChatRevealed` 的漸進揭露通道由 RN
  * native bridge 自行序列化，RN core 2.12.1 起也帶這些鍵（鍵名與省略規則同 `CHAT_HISTORY_LOADED`；2.12.0 及更早不帶）。
+ *
+ * chat-greeting-ai-name-rn-core：`CHAT_HISTORY_LOADED` comment 在後端有送時另帶 `ai_name`（只在 AI 回覆列，
+ * 可為 `""`）；`kind` 可為 `"greeting"`（歡迎訊息）。`onReplayChatRevealed` 通道由 bridge 手寫序列化；
+ * replay-chat-id-author-rn-core 起，bridge 在原生 `LBComment` 有值時另帶 `ai_name` / `id` / `author`
+ * （需含這些欄位的原生 core 版本；缺值整個鍵省略，空字串是真實值）。
  */
 export interface LBReplayChatComment
-  extends Pick<LBChatRawWireFields, 'is_anonymous' | 'host_name' | 'reply_template'>,
+  extends Pick<LBChatRawWireFields, 'is_anonymous' | 'host_name' | 'reply_template' | 'ai_name'>,
     LBChatComposedTextField,
     LBChatComposedNameField,
     LBChatComposedReplyField {
@@ -543,10 +566,14 @@ export interface LBReplayChatComment
   reply_color: string;
   /** 距影片開始的播放偏移秒數（replay-chat-timeline-sync；additive、向後相容）。 */
   time: string;
+  /** 留言 id（字串；sdk-comment-moderation-rn-core），供 `reportComment` / `blockUser`；缺 key 為 `undefined`。 */
+  id?: string;
+  /** 作者鍵；說明同 {@link LBPollPushItem.author}。 */
+  author?: string;
   /**
    * 對應原生 `LBComment.kind`（`LBMessageKind.rawValue`，fix-rn-comment-kind-wire-priority-core）
    * ——原生 SDK 已跑完「wire `kind` 優先、缺省才由 `name`/`reply` 推導」規則後的最終分類結果，
-   * 例如 `"host"` / `"host_reply"` / `"comment"` 等；本欄位 MUST NOT 由 JS 端重新推導。
+   * 例如 `"host"` / `"host_reply"` / `"comment"` / `"greeting"`（歡迎訊息）等；本欄位 MUST NOT 由 JS 端重新推導。
    * 空字串 `''` 代表原生尚未帶這個欄位（版本落差，例如搭配尚未更新此橋接的舊版原生 binary），
    * 下游消費端（`react-native-ui` 的 `replayChatRow`）此時應 fallback 到既有的 name/reply 推導規則。
    */

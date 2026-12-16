@@ -721,6 +721,11 @@ const REPLAY_CHAT_COMPOSE_STRING_KEYS = [
   'composed_text',
   'composed_name',
   'composed_reply',
+  // chat-greeting-ai-name-rn-core — forwarded when present.
+  'ai_name',
+  // replay-chat-id-author-rn-core — comment id / author key, so a replay comment can be reported / blocked.
+  'id',
+  'author',
 ] as const;
 
 // chat-raw-compose-rn-core — forward the optional chat-compose keys (`is_anonymous` / `host_name` /
@@ -728,7 +733,9 @@ const REPLAY_CHAT_COMPOSE_STRING_KEYS = [
 // absent / wrong-typed → key omitted (never `''`, so `row.composed_text ?? row.text` keeps working).
 // The native bridge sends them on `LBReplayChatRevealed` from RN core 2.12.1
 // (rn-bridge-forward-backend-error-code-and-replay-raw-core; 2.12.0 and earlier do not), with the
-// same keys / omit rules as the core's `CHAT_HISTORY_LOADED` comments.
+// same keys / omit rules as the core's `CHAT_HISTORY_LOADED` comments. `ai_name` / `id` / `author`
+// (replay-chat-id-author-rn-core) are sent only by a bridge whose native core pin has those
+// `LBComment` fields; an older bridge omits them and the keys stay absent.
 export function pickReplayChatComposeKeys(
   r: Record<string, unknown> | null | undefined,
 ): Partial<LBReplayChatComment> {

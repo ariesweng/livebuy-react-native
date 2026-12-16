@@ -39,6 +39,13 @@ export const LBRoute = {
   videoBid: '/sdk/video/bid',
   videoBidorder: '/sdk/video/bidorder',
   videoBidconfirm: '/sdk/video/bidconfirm',
+  // sdk-comment-moderation-rn-core — 留言檢舉 / 封鎖 / 解除封鎖 / 封鎖名單。Canonical paths mirrored here for
+  // four-end LBRoute parity (RN never calls them directly; the native SDK owns the HTTP via
+  // reportComment / blockUser / unblockUser / fetchBlockedUsers). All four are conditional-token natively.
+  videoCommentReport: '/sdk/video/comment/report',
+  userBlock: '/sdk/user/block',
+  userUnblock: '/sdk/user/unblock',
+  userBlocks: '/sdk/user/blocks',
   login: '/sdk/login',
   log: '/sdk/log',
   logConfig: '/sdk/log_config',

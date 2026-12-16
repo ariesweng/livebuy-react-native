@@ -11,6 +11,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > read from this package's own `package.json` `version` field at release time; the channel itself
 > is version-agnostic.
 
+## [2.18.0] - 2026-12-16
+
+> **core，minor，新增公開 API、無 BREAKING。** 原生依賴：Android `4.35.0` → `4.36.0`；iOS podspec `~> 4.35` → `~> 4.36`（bridge 呼叫
+> `4.36.0` 才有的留言檢舉／封鎖、`LBComment.id`／`author`／`aiName`、`LBMessageKind.greeting`、`isOwnAuthorKey`，舊版原生無法編譯）。
+> Podfile 的 `:podspec =>` URL 要指向 `v4.36.0`。見 `docs/release-notes/v4.36.0.md`。
+> 同步發 `livebuy-react-native-ui` `1.21.0`（view-model）與 `livebuy-react-native-reference-ui` `1.21.0`（畫面）；三套件請一起升。
+> **前提：需原生 iOS／Android `4.36.0`**（已發佈）。
+>
+> **驗證範圍**：`npm run typecheck`、`npx jest` 通過；bridge 對已發佈原生 `4.36.0` 編譯通過（Android `compileDebugKotlin`、iOS `swiftc -typecheck`，
+> 對 `4.35.0` 編譯會失敗於 `reportComment` 等符號）。**Android／iOS 模擬器與真機實測未做；檢舉成功路徑（後端會寄信給商家）未對真實後端打過。**
+
+### Added
+
+- **留言檢舉與封鎖**（`sdk-comment-moderation-rn-core`）：`LivebuySDK.reportComment({ videoId, commentId, reason, note? })`、
+  `blockUser({ videoId, commentId })`（回 `{ blockId, authors }`）、`unblockUser(blockId)`、`fetchBlockedUsers(shopId)`
+  （回 `[{ blockId, name, time }]`）。`reason`（1..5）由原生本機檢查，JS 只轉送；錯誤沿用既有 `serverError`（帶
+  `backendErrorCode`：`comment_not_found`／`report_not_allowed`／`block_not_allowed`／`block_not_found`），被限流時原生丟出的
+  錯誤其 `userInfo.backendErrorCode === 'rate_limited'`，不新增錯誤類型。
+- `getSdkConfig()` 回傳多一個 `moderation`（`enabled`、`contactEmail?`、`termsUrl?`、`reportReasons`），由 JS 自 `extensions.moderation`
+  衍生；後端沒送時為 `undefined`，`extensions` 原樣保留。新匯出 `parseModerationConfig`、`withModeration`、`LBModerationConfig`。
+  `SDK_CONFIG_REFRESHED` 事件 payload 不含 `moderation`（只有 `getSdkConfig()` 會補），需要時對 `current` 呼叫 `withModeration`。
+- **條款同意裝置層級讀寫**（`moderation-terms-persistence-rn-core`）：`LivebuySDK.getModerationTermsAccepted(): Promise<boolean>`、
+  `setModerationTermsAccepted(accepted: boolean): Promise<void>`。與 iOS／Android view-model 讀寫同一個位置（iOS `UserDefaults`、
+  Android `SharedPreferences` 檔 `lb_sdk_prefs`，key 皆為 `lb_moderation_terms_accepted`），讓條款同意在冷啟動後仍保留。
+  不需要 `configure`、`clearUser()` 不清除；沒有已存的值回 `false`，Android 寫入失敗 reject `LB_ERROR`。
+- **自己的留言查詢**（`comment-own-author-key-rn-core`）：`LivebuySDK.isOwnAuthorKey(author): Promise<boolean>`，轉送原生查詢，供 view-model
+  排除自己的留言。空值不進 bridge；bridge 缺此方法、原生 reject 或回非布林時一律 resolve `false`，不 reject 到呼叫端。
+  作者鍵只存記憶體：app 冷啟動後、送出任何留言之前，自己的舊留言比對不到。
+- 事件／聊天型別：`LBPollReceivedParams.removed`、`LBPollPushItem.author`、`LBPollTopItem.author`、`LBReplayChatComment.id`／`author`／`ai_name`；
+  聊天 payload 新增 `ai_name`、`kind` 說明補 `greeting`（`chat-greeting-ai-name-rn-core`）；`LBRoute` 加四條檢舉／封鎖路徑常數。
+
+### Changed
+
+- 原生依賴：Android `tv.livebuy:livebuy:4.35.0` → `4.36.0`、iOS `LivebuySDK` `~> 4.35` → `~> 4.36`（`rn-native-pin-4-36-0-core`）。
+- **回放留言可檢舉／封鎖**（`replay-chat-id-author-rn-core`）：`LBReplayChatRevealed` 通道的每筆留言，原生 `LBComment` 有值時另帶
+  `id`、`author`、`ai_name`（字串，空字串照帶，缺值整個鍵省略）；`mapReplayChatRevealed` 只在字串時保留。搭配舊 bridge 時這三鍵不出現，解碼結果不變。
+
+### Fixed
+
+- `LBAccessTokenConfigOptions.memberId` 的 JSDoc 更正：iOS／Android 皆支援（原生 core `4.35.0` 起），移除過期的「Android 待支援」；
+  Open API 換發路徑註解更正為 `/v1/open/sdk/token`。只改註解，行為不變。
+
 ## [2.17.0] - 2026-12-02
 
 > **core，minor，新增公開 API、無 BREAKING。** 原生依賴：Android `4.34.0` → `4.35.0`；iOS podspec `~> 4.33` → `~> 4.35`（bridge 呼叫

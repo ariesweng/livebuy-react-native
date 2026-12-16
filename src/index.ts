@@ -54,6 +54,11 @@ export type {
   LBPlaceBidOptions,
   LBBidResult,
   LBBidConfirmItem,
+  // sdk-comment-moderation-rn-core — 留言檢舉 / 封鎖
+  LBReportCommentOptions,
+  LBBlockUserOptions,
+  LBBlockResult,
+  LBBlockedUser,
   // widget-bridge-color-core — web-embed widget colors host-readable output
   LBWidgetColors,
   // widget-product-card-bridge-rn — the colors plus the carousel product-card
@@ -162,6 +167,8 @@ export { LBLegalLinks } from './LBLegalLinks';
 // add-sdk-config-transport — SDKConfig types + event params
 export type {
   SDKConfig,
+  LBModerationConfig,
+  LBModerationReportReason,
   LBSdkVisibility,
   LBSdkTheme,
   LBSdkTemplateLayout,
@@ -171,3 +178,5 @@ export type {
   LBSdkConfigRefreshedSource,
   LBSdkConfigRefreshedParams,
 } from './SDKConfig';
+// sdk-comment-moderation-rn-core — extensions.moderation → typed moderation（純函式）
+export { parseModerationConfig, withModeration } from './SDKConfig';
