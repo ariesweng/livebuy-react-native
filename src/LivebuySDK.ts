@@ -193,6 +193,22 @@ export interface LBConfigOptions {
    * {@link LivebuySDK.getVodEndBehavior} (consumed by `react-native-reference-ui`).
    */
   vodEndBehavior?: LBVodEndBehavior;
+  /**
+   * Who handles the comment report / block terms-consent dialog
+   * (`comment-moderation-terms-mode-rn-core`, parity iOS `configure(moderationTermsMode:)` /
+   * Android `moderationTermsMode`). Default `'sdkManaged'`.
+   *
+   *   • `'sdkManaged'` (default) — the SDK manages terms consent.
+   *   • `'hostManaged'` — the SDK never shows the terms dialog and never intercepts
+   *     report / block; the user is treated as already consented. Obtaining the user's
+   *     consent is the host's compliance responsibility.
+   *
+   * **JS-only:** the value is stored in JS and read back via
+   * {@link LivebuySDK.getModerationTermsMode}; it is NOT forwarded to the native
+   * `configure` (the pinned native SDK does not accept this parameter). Unknown values
+   * are treated as `'sdkManaged'`. Each `configure()` call overwrites the previous value.
+   */
+  moderationTermsMode?: LBModerationTermsMode;
 }
 
 /**
@@ -263,6 +279,22 @@ export type LBVodEndBehavior = 'loop' | 'advance';
  */
 export function resolveVodEndBehavior(value: unknown): LBVodEndBehavior {
   return value === 'advance' ? 'advance' : 'loop';
+}
+
+/**
+ * Comment moderation terms-consent mode (`comment-moderation-terms-mode-rn-core`).
+ * String values match the iOS `LBModerationTermsMode` case names.
+ */
+export type LBModerationTermsMode = 'sdkManaged' | 'hostManaged';
+
+/**
+ * comment-moderation-terms-mode-rn-core — pure mapping from the (possibly omitted /
+ * untyped) option value to the mode. Only the exact string `'hostManaged'` selects
+ * host-managed; everything else (omitted, `'sdkManaged'`, unknown, non-string) falls
+ * back to `'sdkManaged'` (fail-safe: asking once too often is safer than never asking).
+ */
+export function resolveModerationTermsMode(value: unknown): LBModerationTermsMode {
+  return value === 'hostManaged' ? 'hostManaged' : 'sdkManaged';
 }
 
 /**
@@ -1791,6 +1823,16 @@ let configuredShopId: string | undefined;
 let vodEndBehavior: LBVodEndBehavior = 'loop';
 
 /**
+ * comment-moderation-terms-mode-rn-core — JS-only echo of the `moderationTermsMode` last
+ * passed to `configure()`. Deliberately NOT forwarded to `LivebuyRNBridge.configure(...)`
+ * (the pinned native SDK has no such parameter) and not persisted. Every `configure()`
+ * call re-derives it (omitted → `'sdkManaged'`); like `vodEndBehavior` it is updated
+ * right after option validation, before the native call, so a native reject does not
+ * roll it back. Initial value `'sdkManaged'`.
+ */
+let moderationTermsMode: LBModerationTermsMode = 'sdkManaged';
+
+/**
  * i18n-language-source-rn-core — JS-side synchronous cache of the native core's current
  * language (see `languageCache.ts` for the race rule). Initial value `'en'` (= the native
  * core's final fallback, `i18n-fallback-en-rn-core`); refreshed
@@ -1936,6 +1978,9 @@ const LivebuySDK = {
     configuredShopId = options.shopId;
     // vod-end-loop-rn-core: JS-side cache of the same value forwarded below (15th arg).
     vodEndBehavior = resolveVodEndBehavior(options.vodEndBehavior);
+    // comment-moderation-terms-mode-rn-core: JS-only, deliberately NOT forwarded to native
+    // (see the module-level `moderationTermsMode` doc comment).
+    moderationTermsMode = resolveModerationTermsMode(options.moderationTermsMode);
     // sdk-access-token-rn-core: every configure replaces the token relay (none in HMAC mode).
     installAccessTokenRelay(
       getSdkEventEmitter(),
@@ -1967,6 +2012,16 @@ const LivebuySDK = {
    */
   getVodEndBehavior(): LBVodEndBehavior {
     return vodEndBehavior;
+  },
+
+  /**
+   * Synchronous read of the `moderationTermsMode` most recently passed to
+   * {@link configure} (`comment-moderation-terms-mode-rn-core`). `'sdkManaged'` before
+   * `configure()` has ever been called and whenever a call omits the option. No native
+   * round-trip; not persisted.
+   */
+  getModerationTermsMode(): LBModerationTermsMode {
+    return moderationTermsMode;
   },
 
   /**

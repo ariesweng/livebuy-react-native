@@ -33,6 +33,8 @@ export type {
   LBPowerProfile,
   // vod-end-loop-rn-core — VOD / 回放 natural-end behavior wire string
   LBVodEndBehavior,
+  // comment-moderation-terms-mode-rn-core — terms-consent mode (JS-only)
+  LBModerationTermsMode,
   LBVideoItem,
   // video-linked-goods-core-rn — linked/featured product preview on a video's widget card
   LBFeaturedGood,

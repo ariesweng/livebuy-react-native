@@ -11,6 +11,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > read from this package's own `package.json` `version` field at release time; the channel itself
 > is version-agnostic.
 
+## [2.19.0] - 2026-12-17
+
+> **core，minor，新增公開 API、無 BREAKING。** 原生依賴不變（Android `tv.livebuy:livebuy:4.36.0`、iOS podspec `~> 4.36`）：本版新增的設定只存在 JS 層、不轉送原生，
+> 原生 `4.36.0` 已足夠。同步發 `livebuy-react-native-ui` `1.22.0`（view-model，**含 ⚠️ BREAKING**）與 `livebuy-react-native-reference-ui` `1.22.0`（畫面）；三套件請一起升。
+> **驗證範圍**：來源 change 經獨立驗收（`npm run typecheck`、`npx jest`）。**未經模擬器與真機實測。**
+
+### Added
+
+- **條款同意模式 `moderationTermsMode`**（`comment-moderation-terms-mode-rn-core`）：`LivebuySDK.configure({ moderationTermsMode })`，新匯出型別
+  `LBModerationTermsMode = 'sdkManaged' | 'hostManaged'`，同步讀取 `LivebuySDK.getModerationTermsMode()`。`sdkManaged`（預設）由 SDK 的畫面顯示條款同意；
+  `hostManaged` 表示 host 已自行取得使用者同意，SDK 不顯示條款、不攔截檢舉／封鎖，**取得同意的合規責任在 host**。
+  只有恰為 `'hostManaged'` 才生效，其他值一律視為 `sdkManaged`。**每次 `configure` 都要帶**：重呼叫 `configure` 沒帶時會回到 `sdkManaged`。
+  這個值只存在 JS 層、不轉送原生（條款畫面由 JS 層的 view-model 與 reference-ui 顯示）。
+
 ## [2.18.0] - 2026-12-16
 
 > **core，minor，新增公開 API、無 BREAKING。** 原生依賴：Android `4.35.0` → `4.36.0`；iOS podspec `~> 4.35` → `~> 4.36`（bridge 呼叫
