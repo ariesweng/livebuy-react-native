@@ -11,6 +11,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > read from this package's own `package.json` `version` field at release time; the channel itself
 > is version-agnostic.
 
+## [2.20.0] - 2026-12-19
+
+> **core，minor，無公開 API 變更、無 BREAKING。** 原生依賴升級：Android `tv.livebuy:livebuy` `4.36.0` → **`4.39.0`**、iOS podspec `~> 4.36` → **`~> 4.39`**。
+> JS 層沒有新增或改動 core 程式碼；本版的目的是讓 RN host 取得原生 `4.39.0` 的 core 行為（見下）。比對原生 `v4.36.0..v4.39.0` 的公開 API 皆為新增、未見會讓橋接失效的變動
+> （`moderationTermsMode` 仍只在 JS 層、不轉送原生）。同步發 `livebuy-react-native-ui` `1.24.0`（peer `^2.20.0`）與 `livebuy-react-native-reference-ui` `1.24.0`；三套件請一起升。
+> **驗證範圍**：本版為發版準備，**未對 `4.39.0` 重新編譯 RN 原生橋接**；JS 層沿用前版的獨立驗收。**未經模擬器與真機實測；真機 e2e 尚未執行。**
+
+### Changed
+
+- **回前景自動重抓 `/sdk/config`**（原生 core `4.39.0`，iOS／Android 皆有）：App 回到前景時重抓一次設定（限流 10 秒、失敗保留原值）；成功／失敗事件
+  `SDK_CONFIG_REFRESHED`／`SDK_CONFIG_LOAD_FAILED` 的 `source` 為 `"foreground"`。這個請求只帶 `shop_id`，不帶歸因欄位（`fbp`／`fbc`／`referer`）或 `lang`。
+  ⚠️ **回前景會多一次 `/sdk/config` 請求，目前沒有 opt-out**；嚴格合規的 host 請知悉。
+- **容忍 `/sdk/widget/live` 的 null 網址**（原生 core `4.39.0`）：`liveurl`／`playbackurl`／`cover` 為 `null` 或缺 key 時視為空字串，不再讓整筆解碼失敗。
+- 原生 `4.37.0`～`4.38.0` 的條款同意與 view-model 變動屬原生 view-model 層，RN 不使用；RN 的條款流程由 JS 層的 `livebuy-react-native-ui` 提供（見先前版本）。
+
 ## [2.19.0] - 2026-12-17
 
 > **core，minor，新增公開 API、無 BREAKING。** 原生依賴不變（Android `tv.livebuy:livebuy:4.36.0`、iOS podspec `~> 4.36`）：本版新增的設定只存在 JS 層、不轉送原生，
