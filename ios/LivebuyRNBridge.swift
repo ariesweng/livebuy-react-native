@@ -551,7 +551,7 @@ final class LivebuyRNBridge: RCTEventEmitter {
     // MARK: - currentLanguage accessor (i18n-language-source-rn-core)
     //
     // Resolves core `Livebuy.currentLanguage` (i18n-language-source-ios-core): always one
-    // of zh-TW / zh-CN / en / ms-MY / id-ID, safe before configure (never throws). Needs a
+    // of zh-TW / zh-CN / en / ms-MY / id-ID / th-TH, safe before configure (never throws). Needs a
     // native LivebuySDK that ships `currentLanguage` (the pin is bumped at release).
     @objc func getLanguage(
         _ resolve: @escaping RCTPromiseResolveBlock,

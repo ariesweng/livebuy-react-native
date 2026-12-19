@@ -112,7 +112,10 @@ dependencies {
     // cuts a new published version; bump it the same way when that happens, don't
     // assume the literal version above stays current.
     //
-    // Current pin: 4.39.0 (rn-flutter-release-prep-rn-2-20-0-flutter-2-23-0) — bumped from 4.36.0. No symbol gap found (public API diff v4.36.0..v4.39.0 is additive; bridge compile-verified against 4.39.0 by the change verifier)
+    // Current pin: 4.40.0 (rn-flutter-release-prep-rn-2-21-0-flutter-2-24-0) — bumped from 4.39.0. No symbol gap (4.40.0 only adds Thai `th-TH`, additive).
+    // The pin is raised so RN hosts receive Thai on the native side (device language `th` → `th-TH`, Thai chat-room phrases, request `lang=th-TH`).
+    //
+    // Previous pin: 4.39.0 (rn-flutter-release-prep-rn-2-20-0-flutter-2-23-0) — bumped from 4.36.0. No symbol gap found (public API diff v4.36.0..v4.39.0 is additive; bridge compile-verified against 4.39.0 by the change verifier)
     // (4.37.0–4.39.0 are additive in core: `moderationTermsMode` on `configure`, foreground `/sdk/config` refresh, null-tolerant `/sdk/widget/live` URLs).
     // The floor is raised so RN hosts actually receive the 4.39.0 core behaviour (foreground refresh of `/sdk/config` with event `source: "foreground"`,
     // `liveurl` / `playbackurl` / `cover` null tolerance); `moderationTermsMode` itself stays JS-layer only and is not forwarded.
@@ -209,7 +212,7 @@ dependencies {
     // Prior pin history: 4.19.0 (routine) → 4.21.2 (ad-hoc bump, commit a71b45e05,
     // docs(rn-flutter-release-prep), 2026-09-21) → 4.22.0 (rn-android-bridge-core-
     // pin-4-22-0, fixed `liveDurationSeconds` + intro-engine seek/pause routing) →
-    // 4.23.0 → 4.24.0 → 4.26.0 → 4.26.1 → 4.28.0 → 4.29.0 → 4.30.0 → 4.32.0 → 4.33.0 → 4.33.1 → 4.34.0 → 4.35.0 → 4.36.0 → 4.39.0 (current).
+    // 4.23.0 → 4.24.0 → 4.26.0 → 4.26.1 → 4.28.0 → 4.29.0 → 4.30.0 → 4.32.0 → 4.33.0 → 4.33.1 → 4.34.0 → 4.35.0 → 4.36.0 → 4.39.0 → 4.40.0 (current).
     //
     // ⚠️ THIS PIN WILL GO STALE AGAIN — read before bumping it (or trusting it).
     // Always re-check bridge Kotlin source against the target version's CHANGELOG for
@@ -217,7 +220,7 @@ dependencies {
     // Before the NEXT `livebuy-react-native` release (real `--yes` publish, not
     // `--dry-run`), re-verify this pin against the real remote AAR the same way this
     // fix did — do not trust mavenLocal-from-HEAD compile success as proof.
-    implementation "tv.livebuy:livebuy:4.39.0"
+    implementation "tv.livebuy:livebuy:4.40.0"
 
     // The bridge uses kotlinx.coroutines directly (CoroutineScope / Dispatchers /
     // MainScope / launch). The core SDK pulls it transitively but as `implementation`,

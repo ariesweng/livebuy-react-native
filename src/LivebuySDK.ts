@@ -1720,7 +1720,7 @@ export interface LBWidgetSettings extends LBWidgetColors {
 
 // MARK: - setLanguage / checkout / flush types (Task 4.14)
 
-export type LBLocaleCode = 'zh-TW' | 'zh-CN' | 'en' | 'ms-MY' | 'id-ID';
+export type LBLocaleCode = 'zh-TW' | 'zh-CN' | 'en' | 'ms-MY' | 'id-ID' | 'th-TH';
 
 export interface LBCheckoutItem {
   productId: string;

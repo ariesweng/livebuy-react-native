@@ -20,7 +20,7 @@
 
 import type { LBLocaleCode } from './LivebuySDK';
 
-export const LB_SUPPORTED_LOCALES: readonly LBLocaleCode[] = ['zh-TW', 'zh-CN', 'en', 'ms-MY', 'id-ID'];
+export const LB_SUPPORTED_LOCALES: readonly LBLocaleCode[] = ['zh-TW', 'zh-CN', 'en', 'ms-MY', 'id-ID', 'th-TH'];
 
 /**
  * Initial value before any native read / event arrives (= the native core's final

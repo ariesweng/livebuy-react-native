@@ -11,6 +11,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > read from this package's own `package.json` `version` field at release time; the channel itself
 > is version-agnostic.
 
+## [2.21.0] - 2026-12-19
+
+> **core，minor，新增公開型別成員、無 BREAKING。** 新增第六語系泰文 `th-TH`；原生依賴升級：Android `tv.livebuy:livebuy` `4.39.0` → **`4.40.0`**、iOS podspec `~> 4.39` → **`~> 4.40`**
+> （`4.40.0` 只新增泰文，皆為新增、無符號缺口）。同步發 `livebuy-react-native-ui` `1.25.0`（peer `^2.21.0`）與 `livebuy-react-native-reference-ui` `1.25.0`；三套件請一起升。
+> **驗證範圍**：本版為發版準備，單元測試與型別檢查；**未重新編譯 RN 原生橋接，未經模擬器與真機實測；真機 e2e 尚未執行。**
+
+### Added
+
+- `LBLocaleCode` 新增 `'th-TH'`、`LB_SUPPORTED_LOCALES` 納入 `th-TH`（`thai-language-rn-core`）；sample App 語言清單加入泰文。
+
+### Changed
+
+- 原生 pin 升到 `4.40.0`：host 在原生端取得泰文（裝置語言 `th` → `th-TH`、聊天室泰文句型、請求 `lang=th-TH`）。
+
+### ⚠️ 升級後行為差異
+
+- ⚠️ **泰文裝置、host 未指定語言時，介面語言由英文變泰文**：原生 `4.40.0` 起，裝置語言為泰文（`th`／`th-TH`／`th_TH`）且 host 沒有 `configure(lang:)`／`setLanguage` 時改用 `th-TH`（以前落到 `en`）。請求 `lang` 的送出規則不變（來自裝置語言對應或 host 指定時才送）。要維持英文請明確指定語言；裸碼 `th` 傳給 `configure(lang:)` 不被接受，請用 `th-TH`。
+- ⚠️ **泰文字串表有 75 個 key 為自行翻譯、未經母語者審**（待審清單見 parity-debt-ledger #69）；上線前建議請泰文母語者確認。
+
 ## [2.20.0] - 2026-12-19
 
 > **core，minor，無公開 API 變更、無 BREAKING。** 原生依賴升級：Android `tv.livebuy:livebuy` `4.36.0` → **`4.39.0`**、iOS podspec `~> 4.36` → **`~> 4.39`**。

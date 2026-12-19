@@ -759,7 +759,7 @@ internal class LivebuyRNModule(private val reactContext: ReactApplicationContext
     // MARK: - currentLanguage accessor (i18n-language-source-rn-core)
     //
     // Resolves core `LivebuySDK.currentLanguage` (i18n-language-source-android-core):
-    // always one of zh-TW / zh-CN / en / ms-MY / id-ID, safe before configure (never
+    // always one of zh-TW / zh-CN / en / ms-MY / id-ID / th-TH, safe before configure (never
     // throws). Needs a native tv.livebuy:livebuy that ships `currentLanguage` (the pin is
     // bumped at release).
     @ReactMethod
