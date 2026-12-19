@@ -11,6 +11,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > read from this package's own `package.json` `version` field at release time; the channel itself
 > is version-agnostic.
 
+## [2.21.1] - 2026-12-19
+
+> **core，patch，無公開 API 變更、無 BREAKING。** 沒有 JS／TS 程式碼變更，只升原生依賴：Android `tv.livebuy:livebuy` `4.40.0` → **`4.40.1`**（iOS podspec 維持 `~> 4.40`，host 的 Podfile `:podspec` URL 請指到 `v4.40.1`）。
+> `4.40.1` 只修 core 的 `show_stock` 缺值預設（缺鍵／null／無法解碼時由隱藏庫存改為顯示庫存），無符號缺口。同步發 `livebuy-react-native-ui` `1.25.1`（peer `^2.21.1`）與 `livebuy-react-native-reference-ui` `1.25.1`；三套件請一起升。
+> **驗證範圍**：本版為發版準備，單元測試與型別檢查；**未重新編譯 RN 原生橋接，未經模擬器與真機實測；真機 e2e 尚未執行。**
+
+### Changed
+
+- 原生 pin 升到 `4.40.1`：host 在原生端取得 `show_stock` 缺值預設顯示的修正（`/sdk/video`、`/sdk/widget`、`/sdk/widget/live`）。RN 直通原生，沒有獨立的缺值預設。
+
+### ⚠️ 升級後行為差異
+
+- ⚠️ **後端回應缺 `show_stock` 欄位（例如舊後端）時，庫存數字由隱藏變為顯示。** 正常後端恆送該欄位，行為不變；後端明確送 `0` 仍隱藏。要隱藏請在後台關閉「顯示庫存」。
+
 ## [2.21.0] - 2026-12-19
 
 > **core，minor，新增公開型別成員、無 BREAKING。** 新增第六語系泰文 `th-TH`；原生依賴升級：Android `tv.livebuy:livebuy` `4.39.0` → **`4.40.0`**、iOS podspec `~> 4.39` → **`~> 4.40`**

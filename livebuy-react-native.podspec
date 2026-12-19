@@ -35,6 +35,7 @@ Pod::Spec.new do |s|
   # core is now published as a CocoaPods pod (livebuy-ios-sdk/LivebuySDK.podspec —
   # a vendored LivebuySDK.xcframework + the pinned AWS IVS 1.52.0 engine),
   # mirroring the SwiftPM dist. Declared here so autolink pulls it transitively:
+  # Floor stays `~> 4.40` in rn-flutter-release-prep-rn-2-21-1-flutter-2-24-1 (4.40.1 is a patch: core `show_stock` missing-value default now visible, no symbol gap; the Android pin and README recommend 4.40.1).
   # `~> 4.40` = CocoaPods optimistic operator, [4.40.0, 5.0.0) — floor raised from 4.39 (rn-flutter-release-prep-rn-2-21-0-flutter-2-24-0): 4.40.0 only adds Thai `th-TH` (additive, no symbol gap);
   # raised so RN hosts receive Thai on the native side (device language `th` → `th-TH`, Thai chat-room phrases, request `lang=th-TH`).
   # Previous floor 4.39 — `~> 4.39` = [4.39.0, 5.0.0). Floor raised from `4.36` (rn-flutter-release-prep-rn-2-20-0-flutter-2-23-0)
